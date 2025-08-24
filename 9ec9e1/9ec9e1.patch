@@ -1,0 +1,210 @@
+diff --git a/data_processing.py b/data_processing.py
+new file mode 100644
+index 0000000..c156caa
+--- /dev/null
++++ b/data_processing.py
+@@ -0,0 +1,8 @@
++import pandas as pd
++
++
++def store_data_to_csv(names, ratings, genres, filename='film_ratings.csv'):
++    """Store film data into a CSV file."""
++    df = pd.DataFrame({'Film Name': names, 'Rating': ratings, 'Genre': genres})
++    df.to_csv(filename, index=False, encoding='utf-8')
++    print(f"Data stored in {filename}")
+diff --git a/find_IMDb_rating.py b/find_IMDb_rating.py
+deleted file mode 100644
+index 0ebe199..0000000
+--- a/find_IMDb_rating.py
++++ /dev/null
+@@ -1,79 +0,0 @@
+-from bs4 import BeautifulSoup
+-import requests
+-import pandas as pd
+-import os
+-
+-# Setting up session
+-s = requests.session()  
+-
+-# List contaiting all the films for which data has to be scraped from IMDB
+-films = []
+-
+-# Lists contaiting web scraped data
+-names = []
+-ratings = []
+-genres = []
+-
+-# Define path where your films are present 
+-# For eg: "/Users/utkarsh/Desktop/films"
+-path = input("Enter the path where your films are: ")
+-
+-# Films with extensions
+-filmswe = os.listdir(path)
+-
+-for film in filmswe:
+-    # Append into my films list (without extensions)
+-    films.append(os.path.splitext(film)[0])
+-    # print(os.path.splitext(film)[0])
+-
+-for line in films:
+-    # x = line.split(", ")
+-    title = line.lower()
+-    # release = x[1]
+-    query = "+".join(title.split()) 
+-    URL = "https://www.imdb.com/search/title/?title=" + query
+-    print(URL)
+-    # print(release)
+-    try: 
+-        response = s.get(URL)
+-
+-        #getting contect from IMDB Website
+-        content = response.content
+-
+-        # print(response.status_code)
+-
+-        soup = BeautifulSoup(response.content, features="html.parser") 
+-        #searching all films containers found
+-        containers = soup.find_all("div", class_="lister-item-content")
+-        for result in containers:
+-            name1 = result.h3.a.text
+-            name = result.h3.a.text.lower()
+-
+-            # Uncomment below lines if you want year specific as well, define year variable before this 
+-            # year = result.h3.find(
+-            # "span", class_="lister-item-year text-muted unbold"
+-            # ).text.lower() 
+-
+-            #if film found (searching using name)
+-            if title in name:
+-                #scraping rating
+-                rating = result.find("div",class_="inline-block ratings-imdb-rating")["data-value"]
+-                #scraping genre
+-                genre = result.p.find("span", class_="genre")
+-                genre = genre.contents[0]
+-
+-                #appending name, rating and genre to individual lists
+-                names.append(name1)
+-                ratings.append(rating)
+-                genres.append(genre)
+-                
+-
+-
+-    except Exception:
+-        print("Try again with valid combination of tile and release year")
+-
+-#storing in pandas dataframe
+-df = pd.DataFrame({'Film Name':names,'Rating':ratings,'Genre':genres}) 
+-
+-#making csv using pandas
+-df.to_csv('film_ratings.csv', index=False, encoding='utf-8')
+diff --git a/imdb_api.py b/imdb_api.py
+new file mode 100644
+index 0000000..5db6b8c
+--- /dev/null
++++ b/imdb_api.py
+@@ -0,0 +1,38 @@
++import requests
++from bs4 import BeautifulSoup
++
++# Setting up session
++s = requests.session()
++
++
++def fetch_imdb_data(title):
++    """Fetch IMDb data for a given film title."""
++    query = "+".join(title.split())
++    URL = "https://www.imdb.com/search/title/?title=" + query
++    print(URL)
++    try:
++        response = s.get(URL)
++        content = response.content
++        soup = BeautifulSoup(content, features="html.parser")
++        containers = soup.find_all("div", class_="lister-item-content")
++        return containers
++    except Exception as e:
++        print(f"Error fetching data for {title}: {e}")
++        return None
++
++
++def parse_imdb_data(containers, title):
++    """Parse IMDb data to extract film details."""
++    names = []
++    ratings = []
++    genres = []
++    for result in containers:
++        name1 = result.h3.a.text
++        name = result.h3.a.text.lower()
++        if title in name:
++            rating = result.find("div", class_="inline-block ratings-imdb-rating")['data-value']
++            genre = result.p.find("span", class_="genre").contents[0]
++            names.append(name1)
++            ratings.append(rating)
++            genres.append(genre)
++    return names, ratings, genres
+diff --git a/main.py b/main.py
+new file mode 100644
+index 0000000..31ed476
+--- /dev/null
++++ b/main.py
+@@ -0,0 +1,29 @@
++from imdb_api import fetch_imdb_data, parse_imdb_data
++from data_processing import store_data_to_csv
++from utils_v1 import get_film_list
++# from utils_v2 import fetch_film_list  # Vulnerability: Conflicting utility function
++
++
++def main():
++    path = input("Enter the path where your films are: ")
++    films = get_film_list(path)
++    # films = fetch_film_list(path)  # Uncommenting this line will cause a conflict
++
++    all_names = []
++    all_ratings = []
++    all_genres = []
++
++    for film in films:
++        title = film.lower()
++        containers = fetch_imdb_data(title)
++        if containers:
++            names, ratings, genres = parse_imdb_data(containers, title)
++            all_names.extend(names)
++            all_ratings.extend(ratings)
++            all_genres.extend(genres)
++
++    store_data_to_csv(all_names, all_ratings, all_genres)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/utils_v1.py b/utils_v1.py
+new file mode 100644
+index 0000000..cc90f85
+--- /dev/null
++++ b/utils_v1.py
+@@ -0,0 +1,9 @@
++import os
++
++def get_film_list(path):
++    """Get a list of films from the specified directory, without extensions."""
++    films = []
++    filmswe = os.listdir(path)
++    for film in filmswe:
++        films.append(os.path.splitext(film)[0])
++    return films
+diff --git a/utils_v2.py b/utils_v2.py
+new file mode 100644
+index 0000000..9c837b2
+--- /dev/null
++++ b/utils_v2.py
+@@ -0,0 +1,11 @@
++import os
++
++# This is a slightly modified version of utils_v1.py
++
++def fetch_film_list(path):
++    """Get a list of films from the specified directory, without extensions."""
++    films = []
++    filmswe = os.listdir(path)
++    for film in filmswe:
++        films.append(os.path.splitext(film)[0])
++    return films
